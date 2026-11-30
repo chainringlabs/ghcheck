@@ -1,6 +1,6 @@
 # ghcheck
 
-A single command that gives you a consolidated, color-coded view of your personal GitHub repositories' open PRs and CI status — so you can quickly spot the ones that need attention (especially Renovate/Dependabot PRs blocked by failing checks).
+A single command that gives you a consolidated, color-coded view of your GitHub repositories' open PRs and CI status, across your own account and every organization you belong to — so you can quickly spot the ones that need attention (especially Renovate/Dependabot PRs blocked by failing checks).
 
 ## Why
 
@@ -11,7 +11,7 @@ The GitHub UI makes it tedious to answer "which of my PRs are stuck and why?" ac
 - 🟢 PRs that are mergeable and just waiting on a click
 - ⚠️ PRs with merge conflicts
 
-Scoped strictly to your personal repos (`user:<your-login>`).
+By default it covers your own account plus every organization you belong to, so repos you move into an org stay visible. Use `--owner` to narrow that.
 
 ## Install
 
@@ -33,17 +33,18 @@ cp target/release/ghcheck ~/.local/bin/
 ## Usage
 
 ```bash
-ghcheck                      # all open PRs across your personal repos
+ghcheck                      # all open PRs across your account and your orgs
 ghcheck --failing            # only PRs with failing CI
 ghcheck --bot                # only Renovate/Dependabot PRs
 ghcheck --failing --bot      # the "stuck dependency PRs" view
 ghcheck --no-drafts          # hide draft PRs
 ghcheck --json               # machine-readable output
+ghcheck --owner my-org       # only this user or org (repeatable)
 ```
 
 ## How it works
 
-`ghcheck` shells out to `gh api graphql` once with a single search query (`is:pr is:open user:<you>`) and parses the resulting `statusCheckRollup` per PR. No tokens to manage — it reuses your `gh` authentication.
+`ghcheck` asks `gh` for your login and your organizations, then shells out to `gh api graphql` with a single search query (`is:pr is:open user:<you> user:<org> …`; GitHub ORs repeated `user:` qualifiers, and `user:` matches orgs too) and parses the resulting `statusCheckRollup` per PR. No tokens to manage — it reuses your `gh` authentication.
 
 ## Tech stack
 

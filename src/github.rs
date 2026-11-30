@@ -25,6 +25,9 @@ fn describe_stderr(stderr: &[u8]) -> String {
 /// pathological cursor cannot spin forever.
 const MAX_RECORDS: usize = 2000;
 
+/// Longest login GitHub allows for a user or organization.
+const MAX_LOGIN_LEN: usize = 39;
+
 /// Walk a paginated search to exhaustion.
 ///
 /// GitHub's search returns a *relevance-ordered page*, not a complete set.
@@ -142,8 +145,84 @@ pub fn current_user() -> Result<String> {
     Ok(login)
 }
 
-pub fn fetch_prs(owner: &str) -> Result<Vec<PullRequest>> {
-    let search = format!("is:pr is:open archived:false user:{owner}");
+/// Logins of every organization the authenticated user belongs to.
+///
+/// A failure here is an error, never an empty list: silently narrowing the
+/// scope to the personal account is how repos that moved to an org vanished
+/// from the output with nothing to say so.
+pub fn current_orgs() -> Result<Vec<String>> {
+    let output = Command::new("gh")
+        .args(["api", "user/orgs", "--paginate", "--jq", ".[].login"])
+        .output()
+        .context("failed to invoke gh — is the GitHub CLI installed and authenticated?")?;
+
+    if !output.status.success() {
+        anyhow::bail!(
+            "`gh api user/orgs` failed: {}",
+            describe_stderr(&output.stderr)
+        );
+    }
+
+    let stdout = String::from_utf8(output.stdout).context("gh returned non-utf8 org list")?;
+    Ok(parse_logins(&stdout))
+}
+
+/// One login per line, as `--jq '.[].login'` prints them.
+fn parse_logins(stdout: &str) -> Vec<String> {
+    stdout
+        .lines()
+        .map(str::trim)
+        .filter(|line| !line.is_empty())
+        .map(str::to_string)
+        .collect()
+}
+
+/// The owners searched when `--owner` is not given: the authenticated user
+/// plus every organization they belong to.
+pub fn default_owners() -> Result<Vec<String>> {
+    let mut owners = vec![current_user()?];
+    owners.extend(current_orgs()?);
+    Ok(owners)
+}
+
+/// Build the owner part of a search query: one `user:` qualifier per owner.
+///
+/// GitHub ORs repeated `user:` qualifiers, and `user:` matches organizations
+/// as well as user accounts, so one query covers every owner.
+///
+/// Each login is interpolated into the search string, so it is held to the
+/// characters a GitHub login can contain. Anything else — a space above all —
+/// would let an owner value smuggle in extra qualifiers and change what the
+/// query means.
+fn owner_qualifiers(owners: &[String]) -> Result<String> {
+    let mut seen: Vec<String> = Vec::new();
+    for owner in owners {
+        let valid = !owner.is_empty()
+            && owner.len() <= MAX_LOGIN_LEN
+            && owner.chars().all(|c| c.is_ascii_alphanumeric() || c == '-');
+        if !valid {
+            anyhow::bail!(
+                "invalid owner {:?}: expected a GitHub user or organization login",
+                crate::text::sanitize(owner)
+            );
+        }
+        let lower = owner.to_ascii_lowercase();
+        if !seen.contains(&lower) {
+            seen.push(lower);
+        }
+    }
+    if seen.is_empty() {
+        anyhow::bail!("no owners to search");
+    }
+    Ok(seen
+        .iter()
+        .map(|owner| format!("user:{owner}"))
+        .collect::<Vec<_>>()
+        .join(" "))
+}
+
+pub fn fetch_prs(owners: &[String]) -> Result<Vec<PullRequest>> {
+    let search = format!("is:pr is:open archived:false {}", owner_qualifiers(owners)?);
     paginate(|cursor| search_page::<PullRequest>(QUERY_TEMPLATE, &search, cursor))
 }
 
@@ -235,8 +314,11 @@ query($q: String!, $cursor: String) {
 /// Fetch PRs merged on/after `since` (an `YYYY-MM-DD` date), so we can inspect
 /// post-merge CI on the default branch. The merge-commit check suite is the
 /// supply-chain scan / docker build+push that runs after the PR lands.
-pub fn fetch_merged_prs(owner: &str, since: &str) -> Result<Vec<MergedPullRequest>> {
-    let search = format!("is:pr is:merged archived:false user:{owner} merged:>={since}");
+pub fn fetch_merged_prs(owners: &[String], since: &str) -> Result<Vec<MergedPullRequest>> {
+    let search = format!(
+        "is:pr is:merged archived:false {} merged:>={since}",
+        owner_qualifiers(owners)?
+    );
     paginate(|cursor| search_page::<MergedPullRequest>(MERGED_QUERY_TEMPLATE, &search, cursor))
 }
 
@@ -254,6 +336,54 @@ mod tests {
                 end_cursor: next.map(|c| c.to_string()),
             }),
         }
+    }
+
+    fn owners(logins: &[&str]) -> Vec<String> {
+        logins.iter().map(|l| l.to_string()).collect()
+    }
+
+    #[test]
+    fn owner_qualifiers_cover_every_owner() {
+        // The regression this guards: searching only the personal account
+        // reported "no PRs" while every repo that had moved to an org had some.
+        assert_eq!(
+            owner_qualifiers(&owners(&["me", "my-org", "other-org"])).unwrap(),
+            "user:me user:my-org user:other-org"
+        );
+    }
+
+    #[test]
+    fn owner_qualifiers_drop_case_insensitive_duplicates() {
+        assert_eq!(
+            owner_qualifiers(&owners(&["ChainRingLabs", "chainringlabs"])).unwrap(),
+            "user:chainringlabs"
+        );
+    }
+
+    #[test]
+    fn owner_qualifiers_reject_anything_that_could_extend_the_query() {
+        for hostile in ["", "me is:closed", "me\nuser:x", "a:b", "a/b", "a\"b"] {
+            assert!(
+                owner_qualifiers(&owners(&[hostile])).is_err(),
+                "accepted {hostile:?}"
+            );
+        }
+        assert!(owner_qualifiers(&owners(&[&"a".repeat(40)])).is_err());
+    }
+
+    #[test]
+    fn owner_qualifiers_refuse_an_empty_scope() {
+        // An ownerless query would search all of GitHub.
+        assert!(owner_qualifiers(&[]).is_err());
+    }
+
+    #[test]
+    fn parse_logins_reads_one_login_per_line() {
+        assert_eq!(
+            parse_logins("chainringlabs\n  chainring-labs  \n\n"),
+            owners(&["chainringlabs", "chainring-labs"])
+        );
+        assert!(parse_logins("").is_empty());
     }
 
     /// The truncation signals must be present in the documents actually sent

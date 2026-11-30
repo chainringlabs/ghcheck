@@ -37,6 +37,7 @@ ghcheck                      # all open PRs across your account and your orgs
 ghcheck --failing            # only PRs with failing CI
 ghcheck --bot                # only Renovate/Dependabot PRs
 ghcheck --failing --bot      # the "stuck dependency PRs" view
+ghcheck --needs-me           # only PRs that will not merge without you
 ghcheck --no-drafts          # hide draft PRs
 ghcheck --json               # machine-readable output
 ghcheck --owner my-org       # only this user or org (repeatable)

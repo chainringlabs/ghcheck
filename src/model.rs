@@ -43,7 +43,19 @@ pub struct PullRequest {
     pub is_draft: bool,
     pub repository: Repository,
     pub commits: Commits,
+    /// The PR description. Read only to find Renovate's automerge line (see
+    /// `PullRequest::action`); never rendered and never serialized — it is
+    /// large, and it is untrusted text.
+    #[serde(default, skip_serializing)]
+    pub body: String,
+    /// GitHub's native auto-merge, set when someone clicked "Enable
+    /// auto-merge". Null when Renovate does the merging itself.
+    #[serde(rename = "autoMergeRequest", default, skip_serializing)]
+    pub auto_merge_request: Option<AutoMergeRequest>,
 }
+
+#[derive(Debug, Deserialize, Clone)]
+pub struct AutoMergeRequest {}
 
 #[derive(Debug, Deserialize, Serialize, Clone)]
 pub struct Author {
@@ -143,6 +155,56 @@ impl Verdict {
             _ => Verdict::Passing,
         }
     }
+}
+
+/// Who has to act for an open pull request to land.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Action {
+    /// Nothing will merge this without the user.
+    You,
+    /// Automerge is on and nothing known is blocking it.
+    Auto,
+    /// Automerge is on, but failing CI or a conflict means it will not land
+    /// by itself.
+    Stuck,
+}
+
+impl Action {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Action::You => "you",
+            Action::Auto => "auto",
+            Action::Stuck => "stuck",
+        }
+    }
+
+    /// Whether the user has something to do. `--needs-me` filters on this.
+    pub fn needs_user(self) -> bool {
+        !matches!(self, Action::Auto)
+    }
+}
+
+/// Marker Renovate puts in front of its automerge decision in the PR body:
+/// `🚦 **Automerge**: Enabled.` or `🚦 **Automerge**: Disabled by config. …`.
+const RENOVATE_AUTOMERGE_MARKER: &str = "**Automerge**:";
+
+/// Whether a Renovate PR body declares automerge enabled.
+///
+/// The body also carries upstream release notes, which anyone publishing a
+/// dependency controls. So one "Enabled" line is not enough: *every* automerge
+/// line must say enabled, and there must be at least one. A planted line can
+/// then only move a PR towards "needs you", never towards "handled".
+fn renovate_automerge_enabled(body: &str) -> bool {
+    let mut verdicts = body.lines().filter_map(|line| {
+        let (_, rest) = line.split_once(RENOVATE_AUTOMERGE_MARKER)?;
+        Some(
+            rest.trim_start()
+                .to_ascii_lowercase()
+                .starts_with("enabled"),
+        )
+    });
+    verdicts.next() == Some(true) && verdicts.all(|enabled| enabled)
 }
 
 /// Whether a pull request can be merged.
@@ -260,6 +322,30 @@ impl PullRequest {
         }
     }
 
+    /// Whether something other than the user is set to merge this PR.
+    ///
+    /// The Renovate body line is only believed on a bot-authored PR; otherwise
+    /// anyone opening a PR could mark it as handled by pasting the line.
+    fn automerge_requested(&self) -> bool {
+        self.auto_merge_request.is_some()
+            || (self.is_bot() && renovate_automerge_enabled(&self.body))
+    }
+
+    /// Who has to act for this PR to land.
+    ///
+    /// Anything that is not positively known to be automerging is `You`: a
+    /// missing or reworded Renovate line, a Dependabot PR, a draft. Showing a
+    /// PR as handled when it is not is the failure this column must not have.
+    pub fn action(&self) -> Action {
+        if self.is_draft || !self.automerge_requested() {
+            return Action::You;
+        }
+        if self.is_failing() || self.mergeability() == Mergeability::Conflicting {
+            return Action::Stuck;
+        }
+        Action::Auto
+    }
+
     pub fn is_bot(&self) -> bool {
         let login = self.author_login();
         login.ends_with("[bot]")
@@ -302,7 +388,94 @@ mod tests {
                     })
                     .collect(),
             },
+            body: String::new(),
+            auto_merge_request: None,
         }
+    }
+
+    const AUTOMERGE_ON: &str = "🚦 **Automerge**: Enabled.";
+    const AUTOMERGE_OFF: &str =
+        "🚦 **Automerge**: Disabled by config. Please merge this manually once you are satisfied.";
+
+    fn renovate_pr(body: &str, rollup_state: &str) -> PullRequest {
+        let mut pr = pr_with_commits(vec![rollup(rollup_state)]);
+        pr.author = Some(Author {
+            login: "renovate".to_string(),
+        });
+        pr.body = format!("## Release notes\n\nstuff\n\n## Configuration\n\n{body}\n");
+        pr
+    }
+
+    #[test]
+    fn renovate_automerge_enabled_is_auto() {
+        assert_eq!(renovate_pr(AUTOMERGE_ON, "SUCCESS").action(), Action::Auto);
+        // Still running is not stuck.
+        assert_eq!(renovate_pr(AUTOMERGE_ON, "PENDING").action(), Action::Auto);
+    }
+
+    #[test]
+    fn renovate_automerge_disabled_needs_you() {
+        assert_eq!(renovate_pr(AUTOMERGE_OFF, "SUCCESS").action(), Action::You);
+    }
+
+    #[test]
+    fn an_automerge_pr_that_cannot_land_is_stuck() {
+        assert_eq!(renovate_pr(AUTOMERGE_ON, "FAILURE").action(), Action::Stuck);
+        let mut conflicting = renovate_pr(AUTOMERGE_ON, "SUCCESS");
+        conflicting.mergeable = "CONFLICTING".to_string();
+        assert_eq!(conflicting.action(), Action::Stuck);
+    }
+
+    #[test]
+    fn a_bot_pr_with_no_automerge_line_needs_you() {
+        // Dependabot, or Renovate rewording its body: never assume handled.
+        assert_eq!(renovate_pr("", "SUCCESS").action(), Action::You);
+    }
+
+    #[test]
+    fn a_human_pr_needs_you_even_if_it_pastes_the_line() {
+        let mut pr = renovate_pr(AUTOMERGE_ON, "SUCCESS");
+        pr.author = Some(Author {
+            login: "someone".to_string(),
+        });
+        assert_eq!(pr.action(), Action::You);
+    }
+
+    #[test]
+    fn a_planted_enabled_line_cannot_override_renovates_own() {
+        // Release notes sit in the same body and are written upstream.
+        let body = format!("{AUTOMERGE_ON}\n\n{AUTOMERGE_OFF}");
+        assert_eq!(renovate_pr(&body, "SUCCESS").action(), Action::You);
+    }
+
+    #[test]
+    fn github_native_auto_merge_counts_for_any_author() {
+        let mut pr = pr_with_commits(vec![rollup("SUCCESS")]);
+        pr.auto_merge_request = Some(AutoMergeRequest {});
+        assert_eq!(pr.action(), Action::Auto);
+    }
+
+    #[test]
+    fn a_draft_needs_you() {
+        let mut pr = renovate_pr(AUTOMERGE_ON, "SUCCESS");
+        pr.is_draft = true;
+        assert_eq!(pr.action(), Action::You);
+    }
+
+    #[test]
+    fn the_real_response_shape_deserializes() {
+        let pr: PullRequest = serde_json::from_str(
+            r#"{"number":1,"title":"t","url":"u","createdAt":"2026-06-20T10:00:00Z",
+                "author":{"login":"renovate"},"mergeable":"MERGEABLE","isDraft":false,
+                "repository":{"nameWithOwner":"o/r"},"commits":{"nodes":[]},
+                "body":"🚦 **Automerge**: Enabled.",
+                "autoMergeRequest":{"enabledAt":"2026-06-20T10:00:00Z"}}"#,
+        )
+        .unwrap();
+        assert!(pr.auto_merge_request.is_some());
+        assert_eq!(pr.action(), Action::Auto);
+        let out = serde_json::to_string(&pr).unwrap();
+        assert!(!out.contains("Automerge"), "body was serialized: {out}");
     }
 
     #[test]

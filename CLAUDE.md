@@ -41,6 +41,14 @@ Only a green one. Supersession is justified by a *passing* rebuild, because that
 
 (This paragraph previously described the reduction as picking the most-recently-merged PR and *then* filtering by failure. That was the implementation, and it was the bug — VULN-005: a newer merge whose CI had not finished evicted a real failure, which then never printed.)
 
+## The ACTION column
+
+Each open PR is labelled with who has to act (`PullRequest::action`): `you` (nothing merges it without the user), `auto` (automerge is on and nothing known blocks it) or `stuck` (automerge is on but CI is failing or it conflicts). `--needs-me` keeps `you` and `stuck`; `--json` carries it as `action`.
+
+The signal is the line Renovate writes into the PR body — `**Automerge**: Enabled.` versus `**Automerge**: Disabled by config…` — plus GitHub's native `autoMergeRequest`. The native field alone is not enough: Renovate merges these PRs itself, so it is null on them.
+
+It fails towards `you`. No line, a reworded line, a draft, or a non-bot author all read as `you`, and because the body also contains upstream release notes, every automerge line in it must say enabled. The body is fetched for this only: it is never rendered and is excluded from `--json`.
+
 ## Environment Variables
 
 None. Authentication and identity come from the user's existing `gh` CLI session.

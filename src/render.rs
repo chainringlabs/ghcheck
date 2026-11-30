@@ -111,23 +111,27 @@ fn draft_marker(pr: &PullRequest) -> &'static str {
     }
 }
 
+/// Table order: repo, then PR number. Status is deliberately not a sort key —
+/// floating failures to the top split a repo's PRs apart, and the FAIL cell,
+/// the "Failing checks" section and the summary line already surface them.
+fn sort_for_display(prs: &[PullRequest]) -> Vec<&PullRequest> {
+    let mut sorted: Vec<&PullRequest> = prs.iter().collect();
+    sorted.sort_by(|a, b| {
+        a.repository
+            .name_with_owner
+            .cmp(&b.repository.name_with_owner)
+            .then_with(|| a.number.cmp(&b.number))
+    });
+    sorted
+}
+
 pub fn print(prs: &[PullRequest]) {
     if prs.is_empty() {
         println!("{}", "No open PRs match the filters.".green());
         return;
     }
 
-    let mut sorted: Vec<&PullRequest> = prs.iter().collect();
-    sorted.sort_by(|a, b| {
-        b.is_failing()
-            .cmp(&a.is_failing())
-            .then_with(|| {
-                a.repository
-                    .name_with_owner
-                    .cmp(&b.repository.name_with_owner)
-            })
-            .then_with(|| a.number.cmp(&b.number))
-    });
+    let sorted = sort_for_display(prs);
 
     println!("{}", build_table(&sorted));
 
@@ -554,6 +558,37 @@ mod tests {
             body: String::new(),
             auto_merge_request: None,
         }
+    }
+
+    #[test]
+    fn display_order_is_repo_then_number_regardless_of_status() {
+        // A failing PR must not be pulled away from its repo's other PRs.
+        let in_repo = |repo: &str, number: u32, state: &str| {
+            let mut pr = open_pr_numbered(number, Some(state));
+            pr.repository.name_with_owner = repo.to_string();
+            pr
+        };
+        let prs = vec![
+            in_repo("o/showrunner", 239, "PENDING"),
+            in_repo("o/vanillamd", 96, "SUCCESS"),
+            in_repo("o/backvault", 360, "SUCCESS"),
+            in_repo("o/showrunner", 237, "FAILURE"),
+        ];
+
+        let order: Vec<(&str, u32)> = sort_for_display(&prs)
+            .iter()
+            .map(|p| (p.repository.name_with_owner.as_str(), p.number))
+            .collect();
+
+        assert_eq!(
+            order,
+            vec![
+                ("o/backvault", 360),
+                ("o/showrunner", 237),
+                ("o/showrunner", 239),
+                ("o/vanillamd", 96),
+            ]
+        );
     }
 
     #[test]

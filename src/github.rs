@@ -92,6 +92,8 @@ query($q: String!, $cursor: String) {
         author { login }
         mergeable
         isDraft
+        body
+        autoMergeRequest { enabledAt }
         repository { nameWithOwner }
         commits(last: 1) {
           nodes {

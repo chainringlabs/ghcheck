@@ -1,4 +1,4 @@
-use crate::model::{CheckContext, Mergeability, MergedPullRequest, PullRequest, Verdict};
+use crate::model::{Action, CheckContext, Mergeability, MergedPullRequest, PullRequest, Verdict};
 use crate::text::sanitize;
 use comfy_table::presets::UTF8_FULL;
 use comfy_table::{Cell, ContentArrangement, Table};
@@ -11,8 +11,10 @@ pub fn filter(
     only_failing: bool,
     only_bot: bool,
     no_drafts: bool,
+    needs_me: bool,
 ) -> Vec<PullRequest> {
     prs.into_iter()
+        .filter(|pr| !needs_me || pr.action().needs_user())
         .filter(|pr| !(no_drafts && pr.is_draft))
         .filter(|pr| !only_bot || pr.is_bot())
         // --failing means "not known to be green", not "known to be red". A PR
@@ -51,6 +53,16 @@ fn merge_cell(pr: &PullRequest) -> String {
     }
 }
 
+/// Who has to act. Built only from local literals, so nothing to encode.
+fn action_cell(pr: &PullRequest) -> String {
+    let action = pr.action();
+    match action {
+        Action::You => action.as_str().yellow().bold().to_string(),
+        Action::Auto => action.as_str().dimmed().to_string(),
+        Action::Stuck => action.as_str().red().bold().to_string(),
+    }
+}
+
 /// Build a table cell from untrusted remote data.
 ///
 /// Every column carrying a remote string goes through here, so adding a column
@@ -71,7 +83,7 @@ fn build_table(sorted: &[&PullRequest]) -> Table {
         .load_style(UTF8_FULL)
         .set_content_arrangement(ContentArrangement::Dynamic)
         .set_header(vec![
-            "REPO", "PR", "TITLE", "AUTHOR", "STATUS", "MERGE", "AGE",
+            "REPO", "PR", "TITLE", "AUTHOR", "STATUS", "MERGE", "ACTION", "AGE",
         ]);
 
     for pr in sorted {
@@ -84,6 +96,7 @@ fn build_table(sorted: &[&PullRequest]) -> Table {
             // tool's own colour codes survive. See status_cell / merge_cell.
             Cell::new(status_cell(pr)),
             Cell::new(merge_cell(pr)),
+            Cell::new(action_cell(pr)),
             cell(humanize_age(&pr.created_at)),
         ]);
     }
@@ -167,10 +180,11 @@ pub fn print(prs: &[PullRequest]) {
 
     let total = prs.len();
     let bot_count = prs.iter().filter(|p| p.is_bot()).count();
+    let needs_you = prs.iter().filter(|p| p.action().needs_user()).count();
     println!(
         "\n{}",
         format!(
-            "{total} open PR(s) — {} failing, {} conflicting, {} undetermined, {bot_count} from bots",
+            "{total} open PR(s) — {needs_you} need you, {} failing, {} conflicting, {} undetermined, {bot_count} from bots",
             failing.len(),
             conflicts.len(),
             undetermined.len()
@@ -379,6 +393,8 @@ mod tests {
                     },
                 }],
             },
+            body: String::new(),
+            auto_merge_request: None,
         }
     }
 
@@ -535,6 +551,8 @@ mod tests {
                     },
                 }],
             },
+            body: String::new(),
+            auto_merge_request: None,
         }
     }
 
@@ -553,6 +571,7 @@ mod tests {
             true,
             false,
             false,
+            false,
         );
         assert_eq!(
             out.len(),
@@ -569,8 +588,37 @@ mod tests {
             true,
             false,
             false,
+            false,
         );
         assert!(out.is_empty(), "a green PR was surfaced by --failing");
+    }
+
+    #[test]
+    fn needs_me_filter_drops_only_prs_that_will_land_unaided() {
+        let renovate = |number: u32, state: &str, body: &str| {
+            let mut pr = open_pr_numbered(number, Some(state));
+            pr.author = Some(Author {
+                login: "renovate".to_string(),
+            });
+            pr.body = body.to_string();
+            pr
+        };
+        let out = filter(
+            vec![
+                renovate(1, "SUCCESS", "🚦 **Automerge**: Enabled."), // auto
+                renovate(2, "FAILURE", "🚦 **Automerge**: Enabled."), // stuck
+                renovate(3, "SUCCESS", "🚦 **Automerge**: Disabled by config."), // you
+                open_pr_numbered(4, Some("SUCCESS")),                 // human PR
+            ],
+            false,
+            false,
+            false,
+            true,
+        );
+        assert_eq!(
+            out.iter().map(|p| p.number).collect::<Vec<_>>(),
+            vec![2, 3, 4]
+        );
     }
 
     /// A merged PR whose merge commit carries no rollup at all.

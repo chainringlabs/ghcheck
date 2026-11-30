@@ -25,6 +25,10 @@ struct Cli {
     #[arg(long)]
     bot: bool,
 
+    /// Show only PRs that need you: not set to automerge, or automerge is stuck
+    #[arg(long)]
+    needs_me: bool,
+
     /// Hide draft PRs
     #[arg(long)]
     no_drafts: bool,
@@ -80,6 +84,15 @@ fn json_output(
     open: &[model::PullRequest],
     post_merge_failures: &[model::MergedPullRequest],
 ) -> Result<String> {
+    // `action` is derived, not a field of the response, so add it per PR.
+    let open = open
+        .iter()
+        .map(|pr| {
+            let mut value = serde_json::to_value(pr)?;
+            value["action"] = serde_json::to_value(pr.action())?;
+            Ok(value)
+        })
+        .collect::<Result<Vec<_>>>()?;
     let mut out = serde_json::json!({
         "open": open,
         "post_merge_failures": post_merge_failures,
@@ -106,7 +119,7 @@ fn run() -> Result<()> {
         cli.owners
     };
     let prs = github::fetch_prs(&owners)?;
-    let filtered = render::filter(prs, cli.failing, cli.bot, cli.no_drafts);
+    let filtered = render::filter(prs, cli.failing, cli.bot, cli.no_drafts, cli.needs_me);
 
     let lookback = SignedDuration::from_hours(24 * POST_MERGE_LOOKBACK_DAYS);
     let since = (Timestamp::now() - lookback)
@@ -169,6 +182,8 @@ mod tests {
                 name_with_owner: "o/r".to_string(),
             },
             commits: model::Commits { nodes: vec![] },
+            body: String::new(),
+            auto_merge_request: None,
         }
     }
 
@@ -192,6 +207,16 @@ mod tests {
         let parsed: serde_json::Value = serde_json::from_str(&out).expect("valid JSON");
         assert!(parsed.get("open").is_some());
         assert!(parsed.get("post_merge_failures").is_some());
+    }
+
+    #[test]
+    fn json_output_carries_the_action_and_not_the_body() {
+        let mut pr = pr_titled("t");
+        pr.body = "SECRET-BODY".to_string();
+        let out = json_output(&[pr], &[]).unwrap();
+        let parsed: serde_json::Value = serde_json::from_str(&out).unwrap();
+        assert_eq!(parsed["open"][0]["action"], "you");
+        assert!(!out.contains("SECRET-BODY"));
     }
 
     #[test]

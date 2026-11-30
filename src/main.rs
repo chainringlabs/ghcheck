@@ -13,7 +13,7 @@ const POST_MERGE_LOOKBACK_DAYS: i64 = 7;
 #[derive(Parser)]
 #[command(
     name = "ghcheck",
-    about = "Quick consolidated status of your personal GitHub PRs and CI",
+    about = "Quick consolidated status of your GitHub PRs and CI, across your account and your orgs",
     version
 )]
 struct Cli {
@@ -32,6 +32,11 @@ struct Cli {
     /// Output JSON instead of a table
     #[arg(long)]
     json: bool,
+
+    /// Only search this user or org (repeatable). Default: your account plus
+    /// every org you belong to
+    #[arg(long = "owner", value_name = "LOGIN")]
+    owners: Vec<String>,
 }
 
 /// Render a terminating error for display.
@@ -95,15 +100,19 @@ fn main() -> std::process::ExitCode {
 
 fn run() -> Result<()> {
     let cli = Cli::parse();
-    let owner = github::current_user()?;
-    let prs = github::fetch_prs(&owner)?;
+    let owners = if cli.owners.is_empty() {
+        github::default_owners()?
+    } else {
+        cli.owners
+    };
+    let prs = github::fetch_prs(&owners)?;
     let filtered = render::filter(prs, cli.failing, cli.bot, cli.no_drafts);
 
     let lookback = SignedDuration::from_hours(24 * POST_MERGE_LOOKBACK_DAYS);
     let since = (Timestamp::now() - lookback)
         .strftime("%Y-%m-%d")
         .to_string();
-    let merged = github::fetch_merged_prs(&owner, &since)?;
+    let merged = github::fetch_merged_prs(&owners, &since)?;
     let post_merge_failures = render::latest_failing_per_repo(merged);
 
     if cli.json {

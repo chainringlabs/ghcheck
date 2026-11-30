@@ -4,7 +4,7 @@ version = "0.1.0"
 edition = "2021"
 license = "MIT"
 publish = false
-description = "Quick consolidated status of your personal GitHub PRs and CI"
+description = "Quick consolidated status of your GitHub PRs and CI, across your account and your orgs"
 authors = ["T.J. Greco <tgrecojr@gmail.com>"]
 repository = "https://github.com/chainringlabs/ghcheck"
 

@@ -2,7 +2,7 @@
 
 ## Overview
 
-A small Rust CLI that prints a consolidated, color-coded view of the user's personal GitHub PRs and their CI status. Built to surface stuck Renovate/Dependabot PRs faster than the GitHub web UI can.
+A small Rust CLI that prints a consolidated, color-coded view of the user's GitHub PRs and their CI status, across their own account and the organizations they belong to. Built to surface stuck Renovate/Dependabot PRs faster than the GitHub web UI can.
 
 ## Tech Stack
 
@@ -27,11 +27,11 @@ A small Rust CLI that prints a consolidated, color-coded view of the user's pers
 Single-binary CLI with three internal modules:
 
 - `src/main.rs` — clap arg parsing, top-level orchestration
-- `src/github.rs` — shells out to `gh api graphql`. `fetch_prs` fetches open PRs scoped to `user:<login>`; `fetch_merged_prs` fetches PRs merged in the last 7 days and their merge-commit check rollup (post-merge CI). Uses `gh api user` to discover the current login at runtime
+- `src/github.rs` — shells out to `gh api graphql`. `fetch_prs` fetches open PRs for a list of owners; `fetch_merged_prs` fetches PRs merged in the last 7 days and their merge-commit check rollup (post-merge CI). `default_owners` discovers the owners at runtime: `gh api user` for the login plus `gh api user/orgs` for every org. `owner_qualifiers` validates each login and turns the list into repeated `user:` search qualifiers
 - `src/model.rs` — serde structs mirroring the GraphQL responses (generic `GraphQLResponse<T>` wrapper), plus convenience methods. `PullRequest` (`is_failing`, `is_bot`, `rollup`, `author_login`) and `MergedPullRequest` (`merge_rollup`, `is_failing`)
 - `src/render.rs` — filtering logic and colored table output. Includes a "Failing checks" detail section for open PRs and a "Post-merge CI failures" section that names each failed default-branch check inline; both stay silent when empty. `latest_failing_per_repo` reduces the merged PRs to the most-recently-merged one per repo (then keeps only the still-failing ones) — see the post-merge note below
 
-Data flow: `main` → `github::current_user` → `github::fetch_prs(owner)` + `github::fetch_merged_prs(owner, since)` → `render::filter` → `render::print` + `render::latest_failing_per_repo` → `render::print_post_merge` (or combined JSON under `open` / `post_merge_failures` keys).
+Data flow: `main` → `github::default_owners` (or the `--owner` values) → `github::fetch_prs(owners)` + `github::fetch_merged_prs(owners, since)` → `render::filter` → `render::print` + `render::latest_failing_per_repo` → `render::print_post_merge` (or combined JSON under `open` / `post_merge_failures` keys).
 
 The post-merge section exists because post-merge workflows (supply-chain scan, docker build+push) are triggered by the push to the default branch, so their check suite attaches to the **merge commit** — not the PR head commit the open-PR rollup reflects. Without this, a PR that merges green but fails its delivery pipeline is silent.
 
@@ -47,4 +47,8 @@ None. Authentication and identity come from the user's existing `gh` CLI session
 
 ## Scope
 
-Strictly the authenticated user's personal repos. The GraphQL search query is `is:pr is:open archived:false user:<login>`. Org repos are intentionally excluded.
+By default, the authenticated user's own repos plus the repos of every organization they belong to. The GraphQL search query is `is:pr is:open archived:false user:<login> user:<org> …` — GitHub ORs repeated `user:` qualifiers, and `user:` matches organizations as well as user accounts. `--owner <login>` (repeatable) replaces the default list.
+
+Org repos used to be excluded, and that was the bug: once most repos moved from the personal account to an org, `ghcheck` truthfully reported "no open PRs" while the org had fourteen. For the same reason a failed org lookup is an error, never a silent fallback to personal-only.
+
+Owner logins are interpolated into the search string, so `owner_qualifiers` rejects anything that is not a plain GitHub login.

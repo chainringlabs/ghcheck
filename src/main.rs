@@ -5,7 +5,7 @@ mod text;
 
 use anyhow::Result;
 use clap::Parser;
-use jiff::{SignedDuration, Timestamp};
+use jiff::Timestamp;
 
 /// How far back to look for merged PRs when checking post-merge CI.
 const POST_MERGE_LOOKBACK_DAYS: i64 = 7;
@@ -118,21 +118,17 @@ fn run() -> Result<()> {
     } else {
         cli.owners
     };
-    let prs = github::fetch_prs(&owners)?;
+    let merged_days = github::merged_window_days(Timestamp::now(), POST_MERGE_LOOKBACK_DAYS);
+    let (prs, merged) = github::fetch_all(&owners, &merged_days)?;
     let filtered = render::filter(prs, cli.failing, cli.bot, cli.no_drafts, cli.needs_me);
-
-    let lookback = SignedDuration::from_hours(24 * POST_MERGE_LOOKBACK_DAYS);
-    let since = (Timestamp::now() - lookback)
-        .strftime("%Y-%m-%d")
-        .to_string();
-    let merged = github::fetch_merged_prs(&owners, &since)?;
     let post_merge_failures = render::latest_failing_per_repo(merged);
 
     if cli.json {
         println!("{}", json_output(&filtered, &post_merge_failures)?);
     } else {
-        render::print(&filtered);
-        render::print_post_merge(&post_merge_failures);
+        let mut out = std::io::stdout().lock();
+        render::print(&mut out, &filtered)?;
+        render::print_post_merge(&mut out, &post_merge_failures)?;
     }
     Ok(())
 }

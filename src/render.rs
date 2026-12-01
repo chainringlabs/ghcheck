@@ -5,6 +5,7 @@ use comfy_table::{Cell, ContentArrangement, Table};
 use jiff::Timestamp;
 use owo_colors::OwoColorize;
 use std::collections::HashSet;
+use std::io::{self, Write};
 
 pub fn filter(
     prs: Vec<PullRequest>,
@@ -125,67 +126,76 @@ fn sort_for_display(prs: &[PullRequest]) -> Vec<&PullRequest> {
     sorted
 }
 
-pub fn print(prs: &[PullRequest]) {
+/// Write the open-PR report. Takes the writer rather than printing so the
+/// detail sections — which carry remote strings — can be asserted on in tests.
+pub fn print(out: &mut impl Write, prs: &[PullRequest]) -> io::Result<()> {
     if prs.is_empty() {
-        println!("{}", "No open PRs match the filters.".green());
-        return;
+        return writeln!(out, "{}", "No open PRs match the filters.".green());
     }
 
     let sorted = sort_for_display(prs);
 
-    println!("{}", build_table(&sorted));
+    writeln!(out, "{}", build_table(&sorted))?;
 
     let failing: Vec<&PullRequest> = sorted.iter().copied().filter(|p| p.is_failing()).collect();
     let (conflicts, undetermined) = partition_mergeability(&sorted);
 
     if !failing.is_empty() {
-        println!("\n{}", "Failing checks:".bold().underline());
+        writeln!(out, "\n{}", "Failing checks:".bold().underline())?;
         for pr in &failing {
-            println!(
+            writeln!(
+                out,
                 "\n  {} {} {}",
                 sanitize(&pr.repository.name_with_owner).cyan(),
                 format!("#{}", pr.number).cyan(),
                 truncate(&pr.title, 80).dimmed()
-            );
+            )?;
             if let Some(rollup) = pr.rollup() {
                 for ctx in &rollup.contexts.nodes {
                     if let Some(name) = failed_check_name(ctx) {
-                        println!("    {} {}", "✗".red(), sanitize(&name));
+                        writeln!(out, "    {} {}", "✗".red(), sanitize(&name))?;
                     }
                 }
             }
-            println!("    {}", sanitize(&pr.url).dimmed());
+            writeln!(out, "    {}", sanitize(&pr.url).dimmed())?;
         }
     }
 
     if !conflicts.is_empty() {
-        println!("\n{}", "Merge conflicts:".bold().underline());
+        writeln!(out, "\n{}", "Merge conflicts:".bold().underline())?;
         for pr in &conflicts {
-            println!(
+            writeln!(
+                out,
                 "  {} {} {}",
                 sanitize(&pr.repository.name_with_owner).cyan(),
                 format!("#{}", pr.number).cyan(),
                 truncate(&pr.title, 80).dimmed()
-            );
+            )?;
         }
     }
 
     if !undetermined.is_empty() {
-        println!("\n{}", "Mergeability not determined:".bold().underline());
+        writeln!(
+            out,
+            "\n{}",
+            "Mergeability not determined:".bold().underline()
+        )?;
         for pr in &undetermined {
-            println!(
+            writeln!(
+                out,
                 "  {} {} {}",
                 sanitize(&pr.repository.name_with_owner).cyan(),
                 format!("#{}", pr.number).cyan(),
                 truncate(&pr.title, 80).dimmed()
-            );
+            )?;
         }
     }
 
     let total = prs.len();
     let bot_count = prs.iter().filter(|p| p.is_bot()).count();
     let needs_you = prs.iter().filter(|p| p.action().needs_user()).count();
-    println!(
+    writeln!(
+        out,
         "\n{}",
         format!(
             "{total} open PR(s) — {needs_you} need you, {} failing, {} conflicting, {} undetermined, {bot_count} from bots",
@@ -194,7 +204,8 @@ pub fn print(prs: &[PullRequest]) {
             undetermined.len()
         )
         .dimmed()
-    );
+    )?;
+    Ok(())
 }
 
 /// Split PRs into (conflicting, undetermined).
@@ -296,9 +307,9 @@ pub fn latest_failing_per_repo(mut merged: Vec<MergedPullRequest>) -> Vec<Merged
 
 /// Render post-merge CI failures: PRs that merged cleanly but whose default-branch
 /// workflow (supply-chain scan, docker build+push, etc.) failed. Silent when empty.
-pub fn print_post_merge(prs: &[MergedPullRequest]) {
+pub fn print_post_merge(out: &mut impl Write, prs: &[MergedPullRequest]) -> io::Result<()> {
     if prs.is_empty() {
-        return;
+        return Ok(());
     }
 
     let mut sorted: Vec<&MergedPullRequest> = prs.iter().collect();
@@ -309,24 +320,30 @@ pub fn print_post_merge(prs: &[MergedPullRequest]) {
             .then_with(|| a.number.cmp(&b.number))
     });
 
-    println!("\n{}", "⚠ Post-merge CI failures:".bold().underline().red());
+    writeln!(
+        out,
+        "\n{}",
+        "⚠ Post-merge CI failures:".bold().underline().red()
+    )?;
     for pr in &sorted {
-        println!(
+        writeln!(
+            out,
             "\n  {} {} {} {}",
             sanitize(&pr.repository.name_with_owner).cyan(),
             format!("#{}", pr.number).cyan(),
             truncate(&pr.title, 60).dimmed(),
             format!("(merged {} ago)", humanize_age(&pr.merged_at)).dimmed()
-        );
+        )?;
         if let Some(rollup) = pr.merge_rollup() {
             for ctx in &rollup.contexts.nodes {
                 if let Some(name) = failed_check_name(ctx) {
-                    println!("    {} {}", "✗".red(), sanitize(&name));
+                    writeln!(out, "    {} {}", "✗".red(), sanitize(&name))?;
                 }
             }
         }
-        println!("    {}", sanitize(&pr.url).dimmed());
+        writeln!(out, "    {}", sanitize(&pr.url).dimmed())?;
     }
+    Ok(())
 }
 
 fn failed_check_name(ctx: &CheckContext) -> Option<String> {
@@ -819,6 +836,336 @@ mod tests {
             out.is_empty(),
             "a genuinely later green merge stopped superseding"
         );
+    }
+
+    /// Render the open-PR report to a string.
+    fn printed(prs: &[PullRequest]) -> String {
+        let mut out = Vec::new();
+        print(&mut out, prs).unwrap();
+        String::from_utf8(out).unwrap()
+    }
+
+    fn printed_post_merge(prs: &[MergedPullRequest]) -> String {
+        let mut out = Vec::new();
+        print_post_merge(&mut out, prs).unwrap();
+        String::from_utf8(out).unwrap()
+    }
+
+    fn check_run(name: &str, conclusion: &str) -> CheckContext {
+        CheckContext::CheckRun {
+            name: name.to_string(),
+            conclusion: Some(conclusion.to_string()),
+            status: "COMPLETED".to_string(),
+            details_url: None,
+        }
+    }
+
+    fn status_context(context: &str, state: &str) -> CheckContext {
+        CheckContext::StatusContext {
+            context: context.to_string(),
+            state: state.to_string(),
+            target_url: None,
+        }
+    }
+
+    /// An open PR that is failing, with the given checks on its head commit.
+    fn failing_pr(checks: Vec<CheckContext>) -> PullRequest {
+        let mut pr = open_pr("MERGEABLE", "FAILURE");
+        pr.commits.nodes[0]
+            .commit
+            .status_check_rollup
+            .as_mut()
+            .unwrap()
+            .contexts
+            .nodes = checks;
+        pr
+    }
+
+    /// Asserts nothing an attacker put in a remote string reached the output.
+    /// The tool's own colour codes legitimately contain ESC, so the check is
+    /// for the attacker's exact sequence and for BEL, which the tool never emits.
+    fn assert_no_attacker_bytes(rendered: &str) {
+        assert!(
+            !rendered.contains('\u{7}'),
+            "BEL reached output: {rendered:?}"
+        );
+        assert!(
+            !rendered.contains("\u{1b}[31mFORGED-PASS"),
+            "attacker colour sequence reached output: {rendered:?}"
+        );
+        assert!(
+            rendered.contains("FORGED-PASS"),
+            "the readable part of the value was lost: {rendered:?}"
+        );
+    }
+
+    #[test]
+    fn no_open_prs_prints_a_single_reassuring_line() {
+        let out = printed(&[]);
+        assert!(out.contains("No open PRs match the filters."));
+        assert_eq!(out.lines().count(), 1);
+    }
+
+    #[test]
+    fn a_clean_pr_prints_no_detail_sections() {
+        let out = printed(&[open_pr("MERGEABLE", "SUCCESS")]);
+        assert!(!out.contains("Failing checks:"));
+        assert!(!out.contains("Merge conflicts:"));
+        assert!(!out.contains("Mergeability not determined:"));
+        assert!(out.contains(
+            "1 open PR(s) — 1 need you, 0 failing, 0 conflicting, 0 undetermined, 0 from bots"
+        ));
+    }
+
+    #[test]
+    fn failing_checks_section_names_only_the_failed_checks() {
+        let out = printed(&[failing_pr(vec![
+            check_run("build", "FAILURE"),
+            check_run("lint", "SUCCESS"),
+            status_context("ci/legacy", "ERROR"),
+        ])]);
+        let section = out
+            .split("Failing checks:")
+            .nth(1)
+            .expect("section missing");
+        assert!(section.contains("build"));
+        assert!(section.contains("ci/legacy"));
+        assert!(!section.contains("lint"), "a passing check was listed");
+        assert!(section.contains("https://example.test/o/r/pull/1"));
+    }
+
+    #[test]
+    fn failing_checks_section_is_encoded() {
+        // The table was covered; this section prints the same remote strings
+        // (plus check names and the URL) and was not.
+        let mut pr = failing_pr(vec![
+            check_run(HOSTILE, "FAILURE"),
+            status_context(HOSTILE, "FAILURE"),
+        ]);
+        pr.title = HOSTILE.to_string();
+        pr.url = HOSTILE.to_string();
+        pr.repository.name_with_owner = HOSTILE.to_string();
+        assert_no_attacker_bytes(&printed(&[pr]));
+    }
+
+    #[test]
+    fn conflict_and_undetermined_sections_list_their_prs_and_are_encoded() {
+        let mut conflicting = open_pr("CONFLICTING", "SUCCESS");
+        conflicting.title = "conflicting-title".to_string();
+        let mut unknown = open_pr("UNKNOWN", "SUCCESS");
+        unknown.number = 2;
+        unknown.title = HOSTILE.to_string();
+
+        let out = printed(&[conflicting, unknown]);
+        let conflicts = out
+            .split("Merge conflicts:")
+            .nth(1)
+            .expect("section missing");
+        assert!(conflicts.contains("conflicting-title"));
+        let undetermined = out
+            .split("Mergeability not determined:")
+            .nth(1)
+            .expect("section missing");
+        assert!(undetermined.contains("#2"));
+        assert_no_attacker_bytes(&out);
+        assert!(out.contains("0 failing, 1 conflicting, 1 undetermined"));
+    }
+
+    #[test]
+    fn summary_line_counts_bots_and_prs_needing_the_user() {
+        let mut auto = open_pr_authored_by("renovate[bot]");
+        auto.body = "🚦 **Automerge**: Enabled.".to_string();
+        let out = printed(&[auto, open_pr("MERGEABLE", "SUCCESS")]);
+        assert!(
+            out.contains(
+                "2 open PR(s) — 1 need you, 0 failing, 0 conflicting, 0 undetermined, 1 from bots"
+            ),
+            "summary wrong: {out}"
+        );
+    }
+
+    #[test]
+    fn a_draft_is_marked_in_the_table() {
+        let mut pr = open_pr("MERGEABLE", "SUCCESS");
+        pr.is_draft = true;
+        assert!(build_table(&[&pr]).to_string().contains("(draft)"));
+    }
+
+    #[test]
+    fn post_merge_section_is_silent_when_there_is_nothing_to_report() {
+        assert_eq!(printed_post_merge(&[]), "");
+    }
+
+    #[test]
+    fn post_merge_section_names_the_failed_default_branch_checks() {
+        let mut m = merged("o/r", 7, "2026-08-12T10:00:00Z", "FAILURE");
+        m.merge_commit
+            .as_mut()
+            .unwrap()
+            .status_check_rollup
+            .as_mut()
+            .unwrap()
+            .contexts
+            .nodes = vec![
+            check_run("docker-publish", "FAILURE"),
+            check_run("supply-chain-scan", "SUCCESS"),
+        ];
+        let out = printed_post_merge(&[m]);
+        assert!(out.contains("Post-merge CI failures:"));
+        assert!(out.contains("o/r") && out.contains("#7"));
+        assert!(out.contains("docker-publish"));
+        assert!(
+            !out.contains("supply-chain-scan"),
+            "a passing check was listed"
+        );
+        assert!(out.contains("https://example.test/o/r/pull/7"));
+        assert!(out.contains("ago)"));
+    }
+
+    #[test]
+    fn post_merge_section_is_encoded() {
+        let mut m = merged(HOSTILE, 7, "2026-08-12T10:00:00Z", "FAILURE");
+        m.title = HOSTILE.to_string();
+        m.url = HOSTILE.to_string();
+        m.merge_commit
+            .as_mut()
+            .unwrap()
+            .status_check_rollup
+            .as_mut()
+            .unwrap()
+            .contexts
+            .nodes = vec![check_run(HOSTILE, "FAILURE")];
+        assert_no_attacker_bytes(&printed_post_merge(&[m]));
+    }
+
+    #[test]
+    fn post_merge_section_is_ordered_by_repo_then_number() {
+        let out = printed_post_merge(&[
+            merged("o/zeta", 1, "2026-08-12T10:00:00Z", "FAILURE"),
+            merged("o/alpha", 9, "2026-08-12T10:00:00Z", "FAILURE"),
+            merged("o/alpha", 3, "2026-08-12T10:00:00Z", "FAILURE"),
+        ]);
+        let pos = |needle: &str| {
+            out.find(needle)
+                .unwrap_or_else(|| panic!("{needle} missing"))
+        };
+        assert!(pos("o/alpha/pull/3") < pos("o/alpha/pull/9"));
+        assert!(pos("o/alpha/pull/9") < pos("o/zeta/pull/1"));
+    }
+
+    #[test]
+    fn a_write_failure_is_returned_not_swallowed() {
+        struct Broken;
+        impl Write for Broken {
+            fn write(&mut self, _: &[u8]) -> io::Result<usize> {
+                Err(io::Error::from(io::ErrorKind::BrokenPipe))
+            }
+            fn flush(&mut self) -> io::Result<()> {
+                Ok(())
+            }
+        }
+        assert!(print(&mut Broken, &[open_pr("MERGEABLE", "SUCCESS")]).is_err());
+        assert!(print(&mut Broken, &[]).is_err());
+        let failure = merged("o/r", 1, "2026-08-12T10:00:00Z", "FAILURE");
+        assert!(print_post_merge(&mut Broken, &[failure]).is_err());
+    }
+
+    #[test]
+    fn failed_check_name_reports_each_kind_only_when_it_failed() {
+        assert_eq!(
+            failed_check_name(&check_run("build", "TIMED_OUT")).as_deref(),
+            Some("build")
+        );
+        assert_eq!(
+            failed_check_name(&status_context("ci/legacy", "ERROR")).as_deref(),
+            Some("ci/legacy")
+        );
+        assert_eq!(failed_check_name(&check_run("build", "SUCCESS")), None);
+        assert_eq!(failed_check_name(&check_run("build", "SKIPPED")), None);
+        assert_eq!(failed_check_name(&status_context("ci", "PENDING")), None);
+    }
+
+    #[test]
+    fn truncate_shortens_by_characters_and_marks_the_cut() {
+        assert_eq!(truncate("short", 10), "short");
+        assert_eq!(truncate("exactly-10", 10), "exactly-10");
+        let cut = truncate("0123456789abc", 10);
+        assert_eq!(cut, "012345678…");
+        assert_eq!(cut.chars().count(), 10);
+        // Multi-byte text must be cut on a character boundary, not a byte one.
+        assert_eq!(truncate("ééééé", 3), "éé…");
+    }
+
+    #[test]
+    fn truncate_encodes_before_it_measures() {
+        let out = truncate(HOSTILE, 200);
+        assert!(!out.contains('\u{1b}') && !out.contains('\u{7}'));
+    }
+
+    fn ago(hours: i64, minutes: i64) -> String {
+        // A minute of slack keeps the result off a unit boundary.
+        let d = jiff::SignedDuration::from_mins(hours * 60 + minutes);
+        (Timestamp::now() - d).to_string()
+    }
+
+    #[test]
+    fn humanize_age_picks_the_largest_whole_unit() {
+        assert_eq!(humanize_age(&ago(0, 5)), "5m");
+        assert_eq!(humanize_age(&ago(3, 1)), "3h");
+        assert_eq!(humanize_age(&ago(23, 1)), "23h");
+        assert_eq!(humanize_age(&ago(24, 1)), "1d");
+        assert_eq!(humanize_age(&ago(24 * 9, 1)), "9d");
+    }
+
+    #[test]
+    fn humanize_age_never_goes_negative_or_panics_on_bad_input() {
+        // A timestamp slightly in the future (clock skew) reads as 0m.
+        assert_eq!(humanize_age(&ago(0, -5)), "0m");
+        assert_eq!(humanize_age("not a timestamp"), "?");
+        assert_eq!(humanize_age(""), "?");
+    }
+
+    #[test]
+    fn bot_filter_keeps_only_bot_authored_prs() {
+        let human = open_pr_authored_by("alice");
+        let mut bot = open_pr_authored_by("renovate[bot]");
+        bot.number = 2;
+        let mut anonymous = open_pr("MERGEABLE", "SUCCESS");
+        anonymous.number = 3;
+        let out = filter(vec![human, bot, anonymous], false, true, false, false);
+        assert_eq!(out.iter().map(|p| p.number).collect::<Vec<_>>(), vec![2]);
+    }
+
+    #[test]
+    fn no_drafts_filter_drops_only_drafts() {
+        let mut draft = open_pr_numbered(1, Some("SUCCESS"));
+        draft.is_draft = true;
+        let out = filter(
+            vec![draft, open_pr_numbered(2, Some("SUCCESS"))],
+            false,
+            false,
+            true,
+            false,
+        );
+        assert_eq!(out.iter().map(|p| p.number).collect::<Vec<_>>(), vec![2]);
+    }
+
+    #[test]
+    fn no_filters_keep_everything_and_filters_combine_as_and() {
+        let mut draft_bot = open_pr_authored_by("dependabot[bot]");
+        draft_bot.is_draft = true;
+        let mut failing_bot = open_pr_authored_by("dependabot[bot]");
+        failing_bot.number = 2;
+        failing_bot.commits = open_pr("MERGEABLE", "FAILURE").commits;
+        let mut passing_bot = open_pr_authored_by("dependabot[bot]");
+        passing_bot.number = 3;
+        let mut failing_human = open_pr("MERGEABLE", "FAILURE");
+        failing_human.number = 4;
+        let all = vec![draft_bot, failing_bot, passing_bot, failing_human];
+
+        assert_eq!(filter(all.clone(), false, false, false, false).len(), 4);
+        let out = filter(all, true, true, true, false);
+        assert_eq!(out.iter().map(|p| p.number).collect::<Vec<_>>(), vec![2]);
     }
 
     #[test]

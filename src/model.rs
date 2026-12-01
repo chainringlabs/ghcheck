@@ -22,6 +22,37 @@ pub struct Search<T> {
     pub page_info: Option<PageInfo>,
 }
 
+/// Response to the viewer query: who is authenticated, and their orgs.
+#[derive(Debug, Deserialize)]
+pub struct ViewerResponse {
+    pub data: ViewerData,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct ViewerData {
+    pub viewer: Viewer,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct Viewer {
+    pub login: String,
+    /// Required, and its nodes are non-optional: a response without the org
+    /// list must fail to parse rather than read as "no organizations".
+    pub organizations: Organizations,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct Organizations {
+    pub nodes: Vec<Organization>,
+    #[serde(rename = "pageInfo", default)]
+    pub page_info: Option<PageInfo>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct Organization {
+    pub login: String,
+}
+
 #[derive(Debug, Deserialize, Default, Clone)]
 pub struct PageInfo {
     #[serde(rename = "hasNextPage", default)]
@@ -476,6 +507,73 @@ mod tests {
         assert_eq!(pr.action(), Action::Auto);
         let out = serde_json::to_string(&pr).unwrap();
         assert!(!out.contains("Automerge"), "body was serialized: {out}");
+    }
+
+    fn authored_by(login: &str) -> PullRequest {
+        let mut pr = pr_with_commits(vec![rollup("SUCCESS")]);
+        pr.author = Some(Author {
+            login: login.to_string(),
+        });
+        pr
+    }
+
+    #[test]
+    fn bot_authors_are_recognized() {
+        // GraphQL reports app authors without the suffix ("renovate"); REST and
+        // some integrations report it with ("renovate[bot]"). Both must count.
+        for login in [
+            "renovate[bot]",
+            "dependabot[bot]",
+            "some-new-app[bot]",
+            "renovate",
+            "Renovate",
+            "dependabot",
+            "mend",
+        ] {
+            assert!(authored_by(login).is_bot(), "{login} not seen as a bot");
+        }
+    }
+
+    #[test]
+    fn humans_and_missing_authors_are_not_bots() {
+        for login in ["alice", "renovate-fan", "bot", "[bot]alice"] {
+            assert!(!authored_by(login).is_bot(), "{login} seen as a bot");
+        }
+        // A deleted account comes back as a null author.
+        let ghost = pr_with_commits(vec![]);
+        assert_eq!(ghost.author_login(), "?");
+        assert!(!ghost.is_bot());
+    }
+
+    #[test]
+    fn every_failed_conclusion_counts_and_no_other_does() {
+        let run = |conclusion: Option<&str>| CheckContext::CheckRun {
+            name: "c".to_string(),
+            conclusion: conclusion.map(str::to_string),
+            status: "COMPLETED".to_string(),
+            details_url: None,
+        };
+        for failed in [
+            "FAILURE",
+            "TIMED_OUT",
+            "CANCELLED",
+            "STARTUP_FAILURE",
+            "ACTION_REQUIRED",
+        ] {
+            assert!(run(Some(failed)).has_failed(), "{failed} not a failure");
+        }
+        for fine in ["SUCCESS", "SKIPPED", "NEUTRAL"] {
+            assert!(!run(Some(fine)).has_failed(), "{fine} read as a failure");
+        }
+        assert!(!run(None).has_failed(), "a running check read as failed");
+
+        let status = |state: &str| CheckContext::StatusContext {
+            context: "c".to_string(),
+            state: state.to_string(),
+            target_url: None,
+        };
+        assert!(status("FAILURE").has_failed() && status("ERROR").has_failed());
+        assert!(!status("SUCCESS").has_failed() && !status("PENDING").has_failed());
     }
 
     #[test]

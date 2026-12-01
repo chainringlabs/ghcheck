@@ -1,0 +1,82 @@
+{
+  "data": {
+    "search": {
+      "issueCount": 4,
+      "pageInfo": { "hasNextPage": false, "endCursor": "Y3Vyc29yOjQ=" },
+      "nodes": [
+        {
+          "number": 10,
+          "title": "fix(deps): update rust crate tokio to 1.99.0",
+          "url": "https://github.com/o/app/pull/10",
+          "mergedAt": "2026-11-29T10:00:00Z",
+          "author": { "login": "renovate[bot]" },
+          "repository": { "nameWithOwner": "o/app" },
+          "mergeCommit": {
+            "statusCheckRollup": {
+              "state": "FAILURE",
+              "contexts": {
+                "nodes": [
+                  {
+                    "__typename": "CheckRun",
+                    "name": "docker-publish",
+                    "conclusion": "FAILURE",
+                    "status": "COMPLETED",
+                    "detailsUrl": "https://github.com/o/app/actions/runs/10/job/1"
+                  },
+                  {
+                    "__typename": "CheckRun",
+                    "name": "supply-chain-scan",
+                    "conclusion": "SUCCESS",
+                    "status": "COMPLETED",
+                    "detailsUrl": "https://github.com/o/app/actions/runs/10/job/2"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        {
+          "number": 11,
+          "title": "Add changelog",
+          "url": "https://github.com/o/lib/pull/11",
+          "mergedAt": "2026-11-28T10:00:00Z",
+          "author": { "login": "alice" },
+          "repository": { "nameWithOwner": "o/lib" },
+          "mergeCommit": {
+            "statusCheckRollup": {
+              "state": "SUCCESS",
+              "contexts": {
+                "nodes": [
+                  {
+                    "__typename": "StatusContext",
+                    "context": "ci/legacy",
+                    "state": "SUCCESS",
+                    "targetUrl": "https://ci.example.test/o/lib/11"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        {
+          "number": 12,
+          "title": "Docs only",
+          "url": "https://github.com/o/docs/pull/12",
+          "mergedAt": "2026-11-27T10:00:00Z",
+          "author": null,
+          "repository": { "nameWithOwner": "o/docs" },
+          "mergeCommit": { "statusCheckRollup": null }
+        },
+        {
+          "number": 13,
+          "title": "Old import",
+          "url": "https://github.com/o/docs/pull/13",
+          "mergedAt": "2026-11-26T10:00:00Z",
+          "author": { "login": "bob" },
+          "repository": { "nameWithOwner": "o/docs" },
+          "mergeCommit": null
+        }
+      ]
+    }
+  }
+}

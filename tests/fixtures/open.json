@@ -1,0 +1,159 @@
+{
+  "data": {
+    "search": {
+      "issueCount": 4,
+      "pageInfo": { "hasNextPage": false, "endCursor": "Y3Vyc29yOjQ=" },
+      "nodes": [
+        {
+          "number": 1,
+          "title": "Add retry to uploader",
+          "url": "https://github.com/o/app/pull/1",
+          "createdAt": "2026-11-20T10:00:00Z",
+          "author": { "login": "alice" },
+          "mergeable": "MERGEABLE",
+          "isDraft": false,
+          "body": "Adds a retry.",
+          "autoMergeRequest": null,
+          "repository": { "nameWithOwner": "o/app" },
+          "commits": {
+            "nodes": [
+              {
+                "commit": {
+                  "statusCheckRollup": {
+                    "state": "SUCCESS",
+                    "contexts": {
+                      "nodes": [
+                        {
+                          "__typename": "CheckRun",
+                          "name": "build",
+                          "conclusion": "SUCCESS",
+                          "status": "COMPLETED",
+                          "detailsUrl": "https://github.com/o/app/actions/runs/1/job/1"
+                        }
+                      ]
+                    }
+                  }
+                }
+              }
+            ]
+          }
+        },
+        {
+          "number": 2,
+          "title": "fix(deps): update rust crate serde to 1.0.300",
+          "url": "https://github.com/o/app/pull/2",
+          "createdAt": "2026-11-21T10:00:00Z",
+          "author": { "login": "renovate[bot]" },
+          "mergeable": "MERGEABLE",
+          "isDraft": false,
+          "body": "This PR contains the following updates:\n\n### Release Notes\n\nstuff\n\n### Configuration\n\n📅 **Schedule**: Branch creation - At any time.\n\n🚦 **Automerge**: Enabled.\n\n♻ **Rebasing**: Whenever PR is behind base branch.\n",
+          "autoMergeRequest": null,
+          "repository": { "nameWithOwner": "o/app" },
+          "commits": {
+            "nodes": [
+              {
+                "commit": {
+                  "statusCheckRollup": {
+                    "state": "FAILURE",
+                    "contexts": {
+                      "nodes": [
+                        {
+                          "__typename": "CheckRun",
+                          "name": "build",
+                          "conclusion": "FAILURE",
+                          "status": "COMPLETED",
+                          "detailsUrl": "https://github.com/o/app/actions/runs/2/job/1"
+                        },
+                        {
+                          "__typename": "CheckRun",
+                          "name": "lint",
+                          "conclusion": "SUCCESS",
+                          "status": "COMPLETED",
+                          "detailsUrl": "https://github.com/o/app/actions/runs/2/job/2"
+                        },
+                        {
+                          "__typename": "StatusContext",
+                          "context": "ci/legacy",
+                          "state": "SUCCESS",
+                          "targetUrl": "https://ci.example.test/o/app/2"
+                        }
+                      ]
+                    }
+                  }
+                }
+              }
+            ]
+          }
+        },
+        {
+          "number": 3,
+          "title": "chore(deps): lock file maintenance",
+          "url": "https://github.com/o/lib/pull/3",
+          "createdAt": "2026-11-22T10:00:00Z",
+          "author": { "login": "renovate[bot]" },
+          "mergeable": "MERGEABLE",
+          "isDraft": false,
+          "body": "### Configuration\n\n🚦 **Automerge**: Enabled.\n",
+          "autoMergeRequest": null,
+          "repository": { "nameWithOwner": "o/lib" },
+          "commits": {
+            "nodes": [
+              {
+                "commit": {
+                  "statusCheckRollup": {
+                    "state": "SUCCESS",
+                    "contexts": {
+                      "nodes": [
+                        {
+                          "__typename": "CheckRun",
+                          "name": "test",
+                          "conclusion": "SUCCESS",
+                          "status": "COMPLETED",
+                          "detailsUrl": null
+                        }
+                      ]
+                    }
+                  }
+                }
+              }
+            ]
+          }
+        },
+        {
+          "number": 4,
+          "title": "WIP: new parser",
+          "url": "https://github.com/o/lib/pull/4",
+          "createdAt": "2026-11-23T10:00:00Z",
+          "author": { "login": "bob" },
+          "mergeable": "UNKNOWN",
+          "isDraft": true,
+          "body": "",
+          "autoMergeRequest": null,
+          "repository": { "nameWithOwner": "o/lib" },
+          "commits": {
+            "nodes": [
+              {
+                "commit": {
+                  "statusCheckRollup": {
+                    "state": "PENDING",
+                    "contexts": {
+                      "nodes": [
+                        {
+                          "__typename": "CheckRun",
+                          "name": "test",
+                          "conclusion": null,
+                          "status": "IN_PROGRESS",
+                          "detailsUrl": "https://github.com/o/lib/actions/runs/4/job/1"
+                        }
+                      ]
+                    }
+                  }
+                }
+              }
+            ]
+          }
+        }
+      ]
+    }
+  }
+}

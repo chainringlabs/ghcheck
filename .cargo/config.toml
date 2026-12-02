@@ -1,0 +1,10 @@
+# Supply-chain setting for every cargo command in this repository that resolves
+# crate versions: `cargo update`, `cargo add`, and any build or test run
+# without `--locked`. It takes effect from Cargo 1.100.
+#
+# Only resolve versions published at least 7 days ago, so a compromised release
+# has time to be caught and yanked. Versions already in Cargo.lock are kept as
+# locked. For a reviewed security fix needed sooner, run that one command with
+# CARGO_REGISTRY_GLOBAL_MIN_PUBLISH_AGE=0.
+[registry]
+global-min-publish-age = "7 days"

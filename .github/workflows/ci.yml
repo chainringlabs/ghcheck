@@ -10,6 +10,9 @@ on:
   schedule:
     - cron: "0 13 * * 1" # Mondays 13:00 UTC
 
+# Read-only by default; a job that needs more says so.
+permissions: {}
+
 env:
   CARGO_TERM_COLOR: always
   RUSTFLAGS: "-D warnings"
@@ -19,6 +22,14 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  # actionlint and zizmor over this repository's workflows.
+  workflows:
+    name: Lint
+    if: ${{ github.event_name != 'schedule' }}
+    permissions:
+      contents: read
+    uses: chainringlabs/ci/.github/workflows/workflow-lint.yml@3c2db426aebd3b46eb6a871ce8f718e2c8a01c90 # v2.0.0
+
   test:
     name: build / lint / test
     if: ${{ github.event_name != 'schedule' }}
@@ -27,6 +38,8 @@ jobs:
       contents: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
         with:
           components: rustfmt, clippy
@@ -46,7 +59,7 @@ jobs:
     name: Supply chain
     permissions:
       contents: read
-    uses: chainringlabs/ci/.github/workflows/supply-chain.yml@8257523ec32ecf78bb71af30090b87d5220ebe84 # v1.4.1
+    uses: chainringlabs/ci/.github/workflows/supply-chain.yml@3c2db426aebd3b46eb6a871ce8f718e2c8a01c90 # v2.0.0
     with:
       cargo-deny: true
     secrets:

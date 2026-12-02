@@ -28,7 +28,7 @@ jobs:
     if: ${{ github.event_name != 'schedule' }}
     permissions:
       contents: read
-    uses: chainringlabs/ci/.github/workflows/workflow-lint.yml@3c2db426aebd3b46eb6a871ce8f718e2c8a01c90 # v2.0.0
+    uses: chainringlabs/ci/.github/workflows/workflow-lint.yml@ac626f5955a6f2d4ad7df999aa13580c92bb56d0 # v2.1.0
 
   test:
     name: build / lint / test
@@ -59,7 +59,7 @@ jobs:
     name: Supply chain
     permissions:
       contents: read
-    uses: chainringlabs/ci/.github/workflows/supply-chain.yml@3c2db426aebd3b46eb6a871ce8f718e2c8a01c90 # v2.0.0
+    uses: chainringlabs/ci/.github/workflows/supply-chain.yml@ac626f5955a6f2d4ad7df999aa13580c92bb56d0 # v2.1.0
     with:
       cargo-deny: true
     secrets:

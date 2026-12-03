@@ -3,9 +3,14 @@
 [advisories]
 # Known vulnerabilities and unsound crates are always denied by cargo-deny
 # (0.16+); we additionally fail on *any* unmaintained crate (not just workspace
-# members) and on yanked releases. Stated explicitly so the gate stays strict.
+# members). Stated explicitly so the gate stays strict.
 unmaintained = "all"
-yanked = "deny"
+# A yanked release is reported, not denied. With the 7-day publish age in
+# .cargo/config.toml, cargo cannot move to the replacement of a freshly yanked
+# version for a week, and a denial would stop every publish until then (it did
+# on 2026-12-02, pin-project-lite). A yank for a security reason comes with an
+# advisory, and advisories are still denied.
+yanked = "warn"
 
 [bans]
 multiple-versions = "warn"

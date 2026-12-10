@@ -34,6 +34,7 @@ jobs:
     name: build / lint / test
     if: ${{ github.event_name != 'schedule' }}
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     permissions:
       contents: read
     steps:

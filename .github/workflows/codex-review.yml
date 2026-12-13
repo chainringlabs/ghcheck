@@ -24,6 +24,6 @@ jobs:
     permissions:
       contents: read
       pull-requests: write
-    uses: chainringlabs/ci/.github/workflows/codex-review.yml@604ba0537c1bff29b57cd7c194b3403a1158840c # v2.4.0
+    uses: chainringlabs/ci/.github/workflows/codex-review.yml@561ed5a43b051054886b1a1c4ddff89481d2ac81 # v2.4.2
     secrets:
       OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}

@@ -1,0 +1,29 @@
+# An advisory AI review of each pull request, posted as one comment that later
+# runs edit. Neither of its checks is required: a failed or mistaken review
+# blocks nothing.
+name: Codex review
+
+on:
+  pull_request:
+    types: [opened, reopened, ready_for_review, synchronize]
+
+permissions: {}
+
+# A new commit cancels the whole review of the one before it, the comment job
+# included.
+concurrency:
+  group: codex-review-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  # The shared workflow skips drafts, bots and forks, runs Codex in a job that
+  # can only read the repository, and posts the comment from a second job.
+  review:
+    # A ceiling: Review takes `contents: read` alone and Comment
+    # `pull-requests: write` alone.
+    permissions:
+      contents: read
+      pull-requests: write
+    uses: chainringlabs/ci/.github/workflows/codex-review.yml@604ba0537c1bff29b57cd7c194b3403a1158840c # v2.4.0
+    secrets:
+      OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}

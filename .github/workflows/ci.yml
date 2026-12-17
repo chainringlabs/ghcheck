@@ -28,7 +28,7 @@ jobs:
     if: ${{ github.event_name != 'schedule' }}
     permissions:
       contents: read
-    uses: chainringlabs/ci/.github/workflows/workflow-lint.yml@561ed5a43b051054886b1a1c4ddff89481d2ac81 # v2.4.2
+    uses: chainringlabs/ci/.github/workflows/workflow-lint.yml@d11b9f4ead4cae049011bb2b73f0668a68164503 # v2.5.0
 
   test:
     name: build / lint / test
@@ -41,10 +41,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
-        with:
-          toolchain: stable
-          components: rustfmt, clippy
+      - name: Install the pinned Rust (rust-toolchain.toml)
+        run: rustup toolchain install
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       - name: Format
         run: cargo fmt --all --check
@@ -61,7 +59,7 @@ jobs:
     name: Supply chain
     permissions:
       contents: read
-    uses: chainringlabs/ci/.github/workflows/supply-chain.yml@561ed5a43b051054886b1a1c4ddff89481d2ac81 # v2.4.2
+    uses: chainringlabs/ci/.github/workflows/supply-chain.yml@d11b9f4ead4cae049011bb2b73f0668a68164503 # v2.5.0
     with:
       cargo-deny: true
     secrets:

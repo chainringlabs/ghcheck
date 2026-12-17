@@ -1,0 +1,5 @@
+# The Rust release for local shells and CI; rustup reads this file by itself.
+# Exact versions only; Renovate updates it.
+[toolchain]
+channel = "1.100.1"
+components = ["clippy", "rustfmt"]
